@@ -1,0 +1,636 @@
+<!doctype html>
+<html lang="kk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Өз денеңде тап: беткей анатомия</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif:wght@600;700&family=Noto+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#EDF1F3; --panel:#FFFFFF; --ink:#13242D; --muted:#58696F; --line:#CBD6DB;
+  --artery:#C2243B; --nerve:#D99A00; --bone:#2D6C8C; --ok:#1F7A4D;
+  --serif:"Noto Serif",Georgia,serif; --sans:"Noto Sans",system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 var(--sans)}
+header{max-width:1100px;margin:0 auto;padding:28px 20px 8px}
+h1{font:700 clamp(26px,4.5vw,40px)/1.15 var(--serif);margin:0 0 8px}
+header p{margin:0;color:var(--muted);max-width:62ch}
+main{max-width:1100px;margin:0 auto;padding:16px 20px 40px;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px}
+@media (max-width:860px){main{grid-template-columns:1fr}}
+.stage{position:relative;background:#0f1a20;border-radius:10px;overflow:hidden;aspect-ratio:4/3;border:1px solid var(--line)}
+canvas{width:100%;height:100%;display:block;touch-action:manipulation}
+.overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px;color:#fff;background:rgba(15,26,32,.86)}
+.overlay p{margin:0;max-width:44ch;color:#d5e0e5}
+button{font:600 15px var(--sans);cursor:pointer;border-radius:8px;border:1px solid var(--ink);background:var(--ink);color:#fff;padding:10px 18px}
+button.ghost{background:transparent;color:var(--ink)}
+button:focus-visible,.tab:focus-visible,.pt:focus-visible{outline:3px solid var(--bone);outline-offset:2px}
+.status{margin-top:10px;font-size:14px;color:var(--muted);min-height:1.4em}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.tab{flex:1 1 auto;background:transparent;color:var(--ink);border:1px solid var(--line)}
+.tab[aria-selected="true"]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.pts{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.pt{display:flex;align-items:center;gap:10px;text-align:left;background:transparent;color:var(--ink);border:1px solid var(--line);font-weight:500}
+.pt[aria-pressed="true"]{border-color:var(--ink);background:#F3F7F8}
+.dot{width:14px;height:14px;border-radius:50%;flex:none}
+.info h2{font:700 20px/1.25 var(--serif);margin:0 0 2px}
+.info .names{color:var(--muted);margin:0 0 12px;font-size:14px}
+.info dt{font-weight:600;margin-top:10px}
+.info dd{margin:2px 0 0}
+.q{font:600 19px/1.35 var(--serif);margin:0 0 10px}
+.fb{min-height:3.2em;padding:10px 12px;border-radius:8px;background:#F3F7F8;margin:10px 0}
+.fb.ok{background:#E3F3EA;color:var(--ok);font-weight:600}
+.score{color:var(--muted);font-size:14px;margin-top:10px}
+.note{max-width:1100px;margin:0 auto;padding:0 20px 40px;color:var(--muted);font-size:14px}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>Өз денеңде тап</h1>
+  <p>Камераға қолыңызды көрсетіңіз: жүйе пульс басатын жерді, сүйек бедерін және нерв өтетін аймақты қолыңыздың үстінен көрсетеді. Содан кейін өзіңізді тексеріңіз.</p>
+</header>
+
+<main>
+  <section>
+    <div class="stage">
+      <canvas id="cv" width="960" height="720" aria-label="Камера көрінісі"></canvas>
+      <div class="overlay" id="startBox">
+        <p id="startMsg">Камера мен қол нүктелерін тану үлгісі браузерде жұмыс істейді. Бейне ешқайда жіберілмейді.</p>
+        <button id="startBtn">Камераны қосу</button>
+      </div>
+    </div>
+    <div class="status" id="status" role="status"></div>
+  </section>
+
+  <aside class="panel">
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" id="tabLearn" aria-selected="true">Үйрену</button>
+      <button class="tab" role="tab" id="tabFind" aria-selected="false">Тап</button>
+      <button class="tab" role="tab" id="tabFace" aria-selected="false">Бет</button>
+      <button class="tab" role="tab" id="tabPose" aria-selected="false">Мойын, шынтақ</button>
+    </div>
+
+    <div id="learnView">
+      <div class="pts" id="ptList"></div>
+      <div class="info" id="info"></div>
+    </div>
+
+    <div id="findView" class="hidden">
+      <p class="q" id="question"></p>
+      <div class="fb" id="fb">Нүктені экраннан басыңыз немесе екінші қолдың сұқ саусағымен көрсетіп, 1 секунд ұстаңыз.</div>
+      <button id="nextBtn" class="ghost">Келесі сұрақ</button>
+      <div class="score" id="score"></div>
+      <button id="scenBtn" class="ghost" style="margin-top:12px">Клиникалық жағдай режимі: өшірулі</button>
+      <details style="margin-top:14px"><summary style="cursor:pointer;font-weight:600">Менің прогресім</summary>
+        <div id="progress" class="score"></div>
+        <button id="resetProg" class="ghost" style="margin-top:8px">Прогресті өшіру</button>
+      </details>
+    </div>
+    <div id="faceView" class="hidden">
+      <p class="q">Бет тесіктері: қарашық сызығы</p>
+      <p style="color:var(--muted);font-size:14px;margin:0 0 12px">Бетті тура алдынан түсірген, көздері ашық суретті жүктеңіз. Сурет құрылғыңыздан шықпайды.</p>
+      <input type="file" id="photoIn" accept="image/*" class="hidden">
+      <button id="photoBtn">Сурет жүктеу</button> <button id="faceCamBtn" class="ghost">Камерамен</button>
+      <div class="pts" id="facePts" style="margin-top:14px"></div>
+      <div class="info" id="faceInfo"></div>
+      <button id="faceQuiz" class="ghost" style="margin-top:14px">Өзімді тексеру</button>
+      <div class="fb hidden" id="faceFb"></div>
+    </div>
+    <div id="poseView" class="hidden">
+      <p class="q">Мойын және шынтақ</p>
+      <p style="color:var(--muted);font-size:14px;margin:0 0 12px">Мойын үшін кеудеңіз бен басыңыз толық көрінсін. Шынтақ үшін қолыңызды алға созып, алақан камераға қарасын.</p>
+      <div class="pts" id="posePts"></div><div class="info" id="poseInfo"></div>
+      <button id="poseQuiz" class="ghost" style="margin-top:14px">Өзімді тексеру</button>
+      <div class="fb hidden" id="poseFb"></div>
+    </div>
+  </aside>
+</main>
+
+<p class="note">Оқу құралы, диагностика емес. Нүктелер қол пішінінен есептелген шамамен болжам, әр адамның анатомиясы әртүрлі. Мазмұнды қолдану алдында анатомия кафедрасының оқытушысына тексертіңіз.</p>
+
+<script type="module">
+import { HandLandmarker, FaceLandmarker, PoseLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
+
+/* ---------- Мазмұн: осы жерді түзетуге және толықтыруға болады ---------- */
+/* du: білектен ортаңғы саусақ негізіне қарай (дистальды) қашықтық, қол ұзындығының үлесі.
+   dv: бас бармақ жағына қарай (радиалды) ығысу. r: нысана аймақ радиусы. */
+const POINTS = [
+  { id:"radialis", side:"palm", type:"artery", du:-0.20, dv:0.20, r:0.10,
+    lat:"A. radialis (пульсі)", kz:"Кәрі жілік артериясы", ru:"Лучевая артерия",
+    view:"Алақан камераға қараған күйде",
+    how:"Білек қатпарынан 1–2 см жоғары, m. flexor carpi radialis сіңірінің бас бармақ жағында. Екі-үш саусақтың ұшымен басыңыз, бас бармақпен емес.",
+    clin:"Пульсті санау, Аллен сынамасы, артерияға пункция жасау нүктесі." },
+  { id:"snuffbox", side:"dorsum", type:"bone", du:0.08, dv:0.30, r:0.09,
+    lat:"Fovea radialis (анатомиялық табакерка)", kz:"Анатомиялық табакерка", ru:"Анатомическая табакерка",
+    view:"Қолдың сыртқы беті камераға қараған күйде, бас бармақ жазылған",
+    how:"Бас бармақты жазғанда пайда болатын шұңқыр: mm. extensor pollicis longus және brevis сіңірлерінің арасы. Түбінде os scaphoideum жатыр.",
+    clin:"Осы жердегі ауыру os scaphoideum сынуына күдік туғызады. A. radialis осы жерден өтеді." },
+  { id:"medianus", side:"palm", type:"nerve", du:-0.22, dv:0.04, r:0.08,
+    lat:"N. medianus (білек аймағы)", kz:"Ортаңғы нерв", ru:"Срединный нерв",
+    view:"Алақан камераға қараған күйде",
+    how:"M. palmaris longus және m. flexor carpi radialis сіңірлерінің арасы. Нерв сіңірлердің астында, терең жатады. M. palmaris longus кейбір адамдарда болмайды.",
+    clin:"Қарпалды өзек синдромы: Тинель және Фален сынамалары." },
+  { id:"ulnaris", side:"palm", type:"artery", du:-0.20, dv:-0.20, r:0.09,
+    lat:"A. ulnaris (пульсі)", kz:"Шынтақ артериясы", ru:"Локтевая артерия",
+    view:"Алақан камераға қараған күйде",
+    how:"Білек қатпарына жақын, m. flexor carpi ulnaris сіңірінің радиалды жағында, os pisiforme-ден проксимальды. Терең жатқандықтан, жеңіл басыңыз.",
+    clin:"Аллен сынамасы: қолға қан келуінің екінші көзін бағалау." },
+  { id:"pisiform", side:"palm", type:"bone", du:0.05, dv:-0.22, r:0.07,
+    lat:"Os pisiforme", kz:"Бұршақ тәрізді сүйек", ru:"Гороховидная кость",
+    view:"Алақан камераға қараған күйде",
+    how:"Алақанның кіші саусақ жағында, білек қатпарының дәл астында шығып тұратын сүйек. M. flexor carpi ulnaris сіңірі осы сүйекке барады.",
+    clin:"Гийон өзегінің ульнарлық шекарасы; осы жердегі n. ulnaris қысылуы." },
+  { id:"hamulus", side:"palm", type:"bone", du:0.17, dv:-0.12, r:0.07,
+    lat:"Hamulus ossis hamati", kz:"Ілмекті сүйектің ілмегі", ru:"Крючок крючковидной кости",
+    view:"Алақан камераға қараған күйде",
+    how:"Os pisiforme-нің дистальды және радиалды жағында, шамамен 1–2 см жерде. Алақанды терең басқанда ілмек тәрізді шығыңқы сезіледі.",
+    clin:"Гийон өзегінің радиалды шекарасы; гольф, теннис кезіндегі сынық; n. ulnaris терең тармағының жолы." },
+  { id:"tubscaph", side:"palm", type:"bone", du:0.04, dv:0.24, r:0.07,
+    lat:"Tuberculum ossis scaphoidei", kz:"Қайық тәрізді сүйектің бұдыры", ru:"Бугорок ладьевидной кости",
+    view:"Алақан камераға қараған күйде",
+    how:"Алақанның бас бармақ жағында, білек қатпарының аяғында, m. flexor carpi radialis сіңірінің дистальды жағында тығыз шығыңқы. Білекті сәл жазғанда анығырақ сезіледі.",
+    clin:"Retinaculum flexorum радиалды жағынан осы жерге бекиді; ауыру os scaphoideum сынуына күдік туғызады." },
+  { id:"lister", side:"dorsum", type:"bone", du:-0.08, dv:0.05, r:0.07,
+    lat:"Tuberculum dorsale radii (Lister)", kz:"Кәрі жіліктің арқа бұдыры (Листер)", ru:"Дорсальный бугорок лучевой кости (Листера)",
+    view:"Қолдың сыртқы беті камераға қараған күйде",
+    how:"Қолдың сыртқы жағында, білек буынының проксимальды жағында, ортаңғы саусақ сызығына жақын шығыңқы сүйек бұдыры. Оның ульнарлық жағынан m. extensor pollicis longus сіңірі өтеді.",
+    clin:"M. extensor pollicis longus сіңірінің «шығыры»; кәрі жіліктің дистальды сынығынан кейін осы сіңірдің үзілу қаупі." }
+];
+const COLORS = { artery:"#C2243B", nerve:"#D99A00", bone:"#2D6C8C" };
+
+/* ---------- Элементтер ---------- */
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+const video = document.createElement("video"); video.playsInline = true; video.muted = true;
+const $ = id => document.getElementById(id);
+const W = cv.width, H = cv.height;
+
+let landmarker = null, running = false, mode = "learn", selected = POINTS[0].id;
+let target = null, answered = false, dwellStart = 0, revealUntil = 0;
+const stats = { ok:0, total:0, miss:{} };
+let hands = [];
+
+/* ---------- Қолмен жұмыс ---------- */
+function makeFrame(lm){
+  const P = lm.map(p => ({ x:(1-p.x)*W, y:p.y*H }));
+  const w = P[0], m = P[9];
+  let ux = m.x-w.x, uy = m.y-w.y; const L = Math.hypot(ux,uy) || 1; ux/=L; uy/=L;
+  let vx = P[5].x-P[17].x, vy = P[5].y-P[17].y;
+  const d = vx*ux + vy*uy; vx -= d*ux; vy -= d*uy;
+  const vn = Math.hypot(vx,vy) || 1; vx/=vn; vy/=vn;
+  return { P, w, L, ux, uy, vx, vy,
+    at:(du,dv)=>({ x:w.x+L*(du*ux+dv*vx), y:w.y+L*(du*uy+dv*vy) }) };
+}
+function measure(pt, h, pos){
+  const t = h.at(pt.du, pt.dv), dx = pos.x-t.x, dy = pos.y-t.y;
+  return { dist:Math.hypot(dx,dy)/h.L,
+           du:(dx*h.ux+dy*h.uy)/h.L, dv:(dx*h.vx+dy*h.vy)/h.L };
+}
+function hintText(m, pt){
+  const parts = [];
+  if (Math.abs(m.du) > pt.r*0.6) parts.push(m.du > 0 ? "білекке қарай (шынтаққа жақынырақ)" : "саусақтарға қарай");
+  if (Math.abs(m.dv) > pt.r*0.6) parts.push(m.dv > 0 ? "кішкентай саусақ жағына" : "бас бармақ жағына");
+  return parts.length ? "Жақын. Сәл " + parts.join(", ") + " жылжытыңыз." : "Өте жақын, сәл түзетіңіз.";
+}
+
+/* ---------- Сурет салу ---------- */
+function circle(p, r, color, fill){
+  ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI*2);
+  if (fill){ ctx.fillStyle = fill; ctx.fill(); }
+  ctx.lineWidth = 3; ctx.strokeStyle = color; ctx.stroke();
+}
+function label(p, text){
+  ctx.font = "600 17px 'Noto Sans',sans-serif";
+  const w = ctx.measureText(text).width + 14;
+  ctx.fillStyle = "rgba(255,255,255,.92)"; ctx.fillRect(p.x+12, p.y-30, w, 26);
+  ctx.fillStyle = "#13242D"; ctx.fillText(text, p.x+19, p.y-12);
+}
+function draw(){
+  if (mode === "face"){ if (face.cam) drawFace(); return; }
+  if (mode === "pose"){ drawPose(); return; }
+  ctx.save(); ctx.translate(W,0); ctx.scale(-1,1); ctx.drawImage(video,0,0,W,H); ctx.restore();
+  const now = performance.now();
+  for (const h of hands){
+    if (mode === "learn"){
+      const selSide = POINTS.find(q => q.id === selected).side;
+      for (const pt of POINTS){
+        if (pt.side !== selSide) continue;
+        const p = h.at(pt.du, pt.dv), r = pt.r*h.L, c = COLORS[pt.type], sel = pt.id === selected;
+        circle(p, sel ? r : r*0.45, c, sel ? c+"55" : c+"AA");
+        if (sel) label(p, pt.lat);
+      }
+    } else if (target && now < revealUntil){
+      const p = h.at(target.du, target.dv);
+      circle(p, target.r*h.L, "#1F7A4D", "#1F7A4D55"); label(p, target.lat);
+    }
+  }
+}
+
+/* ---------- Интерфейс ---------- */
+function renderList(){
+  $("ptList").innerHTML = POINTS.map(pt =>
+    `<button class="pt" aria-pressed="${pt.id===selected}" data-id="${pt.id}"><span class="dot" style="background:${COLORS[pt.type]}"></span>${pt.kz}&nbsp;<span style="color:var(--muted);font-size:13px">(${pt.side==="palm"?"алақан":"сыртқы бет"})</span></button>`).join("");
+  $("ptList").querySelectorAll(".pt").forEach(b => b.onclick = () => { selected = b.dataset.id; renderList(); renderInfo(); });
+}
+function renderInfo(){
+  const pt = POINTS.find(p => p.id === selected);
+  $("info").innerHTML = `<h2>${pt.lat}</h2><p class="names">${pt.kz} · ${pt.ru}</p>
+  <dl><dt>Қолды қалай ұстау керек</dt><dd>${pt.view}</dd>
+  <dt>Қайдан табылады</dt><dd>${pt.how}</dd>
+  <dt>Клиникалық мәні</dt><dd>${pt.clin}</dd></dl>`;
+}
+function renderScore(){
+  const bad = Object.entries(stats.miss).sort((a,b)=>b[1]-a[1])[0];
+  $("score").textContent = `Дұрыс: ${stats.ok} / ${stats.total}` + (bad ? `. Жиі қателескен нүкте: ${POINTS.find(p=>p.id===bad[0]).kz}` : "");
+}
+function newQuestion(){
+  curScen = null;
+  if (scenMode){
+    curScen = pickWeighted(SCEN.filter(x => x !== lastScen), x => x.id); lastScen = curScen;
+    target = POINTS.find(p => p.id === curScen.id);
+    $("question").textContent = curScen.text;
+  } else {
+    target = pickWeighted(POINTS.filter(p => p.id !== (target && target.id)), p => p.id);
+    $("question").textContent = `${target.lat} қай жерде? ${target.view}.`;
+  }
+  answered = false; dwellStart = 0; revealUntil = 0;
+  setFb("Нүктені экраннан басыңыз немесе екінші қолдың сұқ саусағымен көрсетіп, 1 секунд ұстаңыз.");
+}
+function setFb(t, ok){ const f = $("fb"); f.textContent = t; f.className = "fb" + (ok ? " ok" : ""); }
+function setMode(m){
+  mode = m;
+  for (const [id,k] of [["tabLearn","learn"],["tabFind","find"],["tabFace","face"],["tabPose","pose"]]) $(id).setAttribute("aria-selected", m===k);
+  $("learnView").classList.toggle("hidden", m!=="learn"); $("findView").classList.toggle("hidden", m!=="find");
+  $("faceView").classList.toggle("hidden", m!=="face");
+  $("poseView").classList.toggle("hidden", m!=="pose");
+  $("startBox").classList.toggle("hidden", running || (m==="face" && !face.cam));
+  if (m === "pose") renderPose();
+  if (m === "find"){ target = null; newQuestion(); renderScore(); }
+  if (m === "face"){ renderFace(); drawFace(); }
+}
+function finish(ok, pt){
+  answered = true; stats.total++;
+  record(pt.id, ok);
+  if (ok){ stats.ok++; setFb("Дұрыс! " + (curScen ? curScen.why : pt.clin), true); }
+  else { stats.miss[pt.id] = (stats.miss[pt.id]||0)+1; setFb("Қате. Дұрыс орны жасыл белгімен көрсетілді." + (curScen ? " " + curScen.why : "")); }
+  revealUntil = performance.now() + 4000; renderScore();
+}
+
+/* ---------- Жауап беру: басу ---------- */
+cv.addEventListener("pointerdown", e => {
+  if (mode === "face") return faceClick(e);
+  if (mode === "pose") return poseClick(e);
+  if (mode !== "find" || !target || answered) return;
+  if (!hands.length){ setFb("Қол көрінбейді. Қолыңызды камераға жақсы жарықта көрсетіңіз."); return; }
+  const r = cv.getBoundingClientRect();
+  const pos = { x:(e.clientX-r.left)*W/r.width, y:(e.clientY-r.top)*H/r.height };
+  let best = null;
+  for (const h of hands){ const m = measure(target, h, pos); if (!best || m.dist < best.dist) best = m; }
+  if (best.dist <= target.r*1.15) finish(true, target);
+  else if (best.dist <= target.r*2.8) setFb(hintText(best, target));
+  else finish(false, target);
+});
+
+/* ---------- Жауап беру: саусақпен көрсету ---------- */
+function checkPointing(now){
+  if (mode !== "find" || !target || answered || hands.length < 2){ dwellStart = 0; return; }
+  const [a,b] = hands; let best = null;
+  for (const [t,p] of [[a,b],[b,a]]){ const m = measure(target, t, p.P[8]); if (!best || m.dist < best.dist) best = m; }
+  if (best.dist <= target.r){
+    if (!dwellStart) dwellStart = now;
+    setFb("Ұстап тұрыңыз…");
+    if (now - dwellStart > 1000) finish(true, target);
+  } else {
+    dwellStart = 0;
+    if (best.dist <= target.r*2.8) setFb(hintText(best, target));
+  }
+}
+
+/* ---------- Камера және үлгі ---------- */
+async function start(){
+  $("startBtn").disabled = true; $("startMsg").textContent = "Жүктелуде…";
+  try {
+    const fs = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+    const opts = d => ({ baseOptions:{ modelAssetPath:"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task", delegate:d }, runningMode:"VIDEO", numHands:2 });
+    try { landmarker = await HandLandmarker.createFromOptions(fs, opts("GPU")); }
+    catch { landmarker = await HandLandmarker.createFromOptions(fs, opts("CPU")); }
+    const stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:"user", width:{ideal:1280}, height:{ideal:720} }, audio:false });
+    video.srcObject = stream; await video.play();
+    $("startBox").classList.add("hidden"); running = true; loop();
+  } catch (err) {
+    $("startBtn").disabled = false;
+    $("startMsg").textContent = "Іске қосылмады. Камераға рұқсат беріңіз және бетті https:// арқылы ашыңыз (файл ретінде емес). Интернет қосулы болуы керек.";
+    console.error(err);
+  }
+}
+let lastTs = -1;
+function loop(){
+  if (!running) return;
+  if (video.readyState >= 2 && video.currentTime !== lastTs){
+    lastTs = video.currentTime;
+    const now = performance.now();
+    if (mode === "pose"){
+      const pl = getLm("pose", () => mkVid(PoseLandmarker, POSE_URL, { numPoses:1 }));
+      if (pl) updatePose(pl.detectForVideo(video, now)); else $("status").textContent = "Үлгі жүктелуде…";
+    } else if (mode === "face"){
+      if (face.cam){
+        const fl = getLm("face", () => mkVid(FaceLandmarker, FACE_URL, { numFaces:1 }));
+        if (fl) updateFaceCam(fl.detectForVideo(video, now)); else $("status").textContent = "Үлгі жүктелуде…";
+      }
+    } else {
+      const res = landmarker.detectForVideo(video, now);
+      hands = (res.landmarks || []).map(makeFrame);
+      $("status").textContent = hands.length ? `Табылған қол: ${hands.length}` : "Қол көрінбейді. Қолыңызды камераға жақсы жарықта көрсетіңіз.";
+      checkPointing(now);
+    }
+  }
+  draw(); requestAnimationFrame(loop);
+}
+
+
+/* ---------- Бет: сурет арқылы ---------- */
+const FACE = [
+  { id:"supra", type:"nerve", lat:"Incisura/foramen supraorbitalis", kz:"Қас үсті тесігі (ойығы)", ru:"Надглазничная вырезка (отверстие)",
+    how:"Қарашық арқылы өтетін тік сызықта, көз ұясының жоғарғы жиегінде, қастың астында. Саусақпен жиек бойымен жүргізгенде ойық сезіледі.",
+    clin:"N. supraorbitalis (V1, n. ophthalmicus) шығатын жер: маңдай терісінің сезімталдығы, жергілікті жансыздандыру нүктесі." },
+  { id:"infra", type:"nerve", lat:"Foramen infraorbitale", kz:"Көз асты тесігі", ru:"Подглазничное отверстие",
+    how:"Қарашық сызығында, көз ұясының төменгі жиегінен шамамен 1 см төмен.",
+    clin:"N. infraorbitalis (V2, n. maxillaris) шығатын жер: беттің ортаңғы бөлігінің сезімталдығын тексеру, инфраорбиталды жансыздандыру." },
+  { id:"mental", type:"nerve", lat:"Foramen mentale", kz:"Иек тесігі", ru:"Подбородочное отверстие",
+    how:"Қарашық сызығында, төменгі жақтың екінші кіші азу тұсында, жақ денесінің төменгі жиегінен шамамен 1–1,5 см жоғары.",
+    clin:"N. mentalis (V3, n. alveolaris inferior) шығатын жер: төменгі ерін мен иек терісінің сезімталдығы, ментальды жансыздандыру." }
+];
+const face = { cam:false, img:null, iw:0, ih:0, ox:0, oy:0, s:1, D:1, nx:0, ny:1, pts:[], sel:"supra", quiz:false, target:null, answered:false, ok:0, total:0 };
+let faceLm = null;
+
+async function getFace(){
+  if (faceLm) return faceLm;
+  const fs = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+  faceLm = await FaceLandmarker.createFromOptions(fs, {
+    baseOptions:{ modelAssetPath:"https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task", delegate:"CPU" },
+    runningMode:"IMAGE", numFaces:1 });
+  return faceLm;
+}
+/* Қарашықтар арасы (D) өлшем бірлігі. Жиектер мен тесіктің орны орташа пропорциямен есептеледі. */
+function faceGeom(lm, iw, ih){
+  const px = i => ({ x:lm[i].x*iw, y:lm[i].y*ih });
+  const A = px(468), B = px(473), men = px(152);
+  let ex = B.x-A.x, ey = B.y-A.y; const D = Math.hypot(ex,ey) || 1; ex/=D; ey/=D;
+  let nx = -ey, ny = ex; const mid = { x:(A.x+B.x)/2, y:(A.y+B.y)/2 };
+  if ((men.x-mid.x)*nx + (men.y-mid.y)*ny < 0){ nx = -nx; ny = -ny; }
+  const pts = [];
+  for (const p of [A,B]){
+    const t = (men.x-p.x)*nx + (men.y-p.y)*ny;
+    const at = k => ({ x:p.x+k*nx, y:p.y+k*ny });
+    pts.push({ id:"supra", pos:at(-0.30*D) }, { id:"infra", pos:at(0.43*D) }, { id:"mental", pos:at(t-0.20*D) });
+  }
+  return { D, nx, ny, pts };
+}
+const fpx = p => ({ x:face.ox+p.x*face.s, y:face.oy+p.y*face.s });
+function drawFace(){
+  ctx.fillStyle = "#0f1a20"; ctx.fillRect(0,0,W,H);
+  if (face.cam){ ctx.save(); ctx.translate(W,0); ctx.scale(-1,1); ctx.drawImage(video,0,0,W,H); ctx.restore(); face.ox = 0; face.oy = 0; face.s = 1; }
+  else if (!face.img){
+    ctx.fillStyle = "#d5e0e5"; ctx.font = "500 22px 'Noto Sans',sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("«Сурет жүктеу» батырмасын басыңыз", W/2, H/2); ctx.textAlign = "left"; return;
+  }
+  if (!face.cam) ctx.drawImage(face.img, face.ox, face.oy, face.iw*face.s, face.ih*face.s);
+  for (const p of face.pts){
+    const def = FACE.find(f => f.id === p.id), c = COLORS[def.type], pos = fpx(p.pos), r = 0.10*face.D*face.s;
+    if (face.quiz){ if (face.answered && p.id === face.target){ circle(pos, r, "#1F7A4D", "#1F7A4D55"); label(pos, def.lat); } continue; }
+    const sel = p.id === face.sel;
+    circle(pos, sel ? r : r*0.45, c, sel ? c+"55" : c+"AA");
+    if (sel) label(pos, def.lat);
+  }
+}
+function renderFace(){
+  $("facePts").innerHTML = FACE.map(f =>
+    `<button class="pt" aria-pressed="${!face.quiz && f.id===face.sel}" data-id="${f.id}"><span class="dot" style="background:${COLORS[f.type]}"></span>${f.kz}</button>`).join("");
+  $("facePts").querySelectorAll(".pt").forEach(b => b.onclick = () => {
+    face.sel = b.dataset.id; face.quiz = false; $("faceQuiz").textContent = "Өзімді тексеру"; $("faceFb").classList.add("hidden");
+    renderFace(); drawFace(); });
+  const f = FACE.find(x => x.id === face.sel);
+  $("faceInfo").innerHTML = `<h2>${f.lat}</h2><p class="names">${f.kz} · ${f.ru}</p>
+  <dl><dt>Қайдан табылады</dt><dd>${f.how}</dd><dt>Клиникалық мәні</dt><dd>${f.clin}</dd></dl>`;
+}
+function setFaceFb(t, ok){ const f = $("faceFb"); f.textContent = t; f.className = "fb" + (ok ? " ok" : ""); }
+function faceQuestion(){
+  const pool = FACE.filter(f => f.id !== face.target);
+  face.target = pickWeighted(pool, f => "face:"+f.id).id; face.answered = false;
+  const d = FACE.find(f => f.id === face.target);
+  setFaceFb(`${d.lat} қай жерде? Суретті басып көрсетіңіз. (Дұрыс: ${face.ok} / ${face.total})`);
+  renderFace(); drawFace();
+}
+$("faceQuiz").onclick = () => {
+  if (!face.pts.length){ $("status").textContent = "Алдымен бет суретін жүктеңіз."; return; }
+  face.quiz = true; $("faceQuiz").textContent = "Келесі сұрақ"; faceQuestion();
+};
+function faceClick(e){
+  if (!face.quiz || face.answered || !face.pts.length) return;
+  const r = cv.getBoundingClientRect();
+  const ip = { x:((e.clientX-r.left)*W/r.width - face.ox)/face.s, y:((e.clientY-r.top)*H/r.height - face.oy)/face.s };
+  let best = null;
+  for (const p of face.pts.filter(q => q.id === face.target)){
+    const dx = ip.x-p.pos.x, dy = ip.y-p.pos.y, dist = Math.hypot(dx,dy)/face.D, dn = (dx*face.nx+dy*face.ny)/face.D;
+    if (!best || dist < best.dist) best = { dist, dn };
+  }
+  const d = FACE.find(f => f.id === face.target);
+  if (best.dist <= 0.14){ face.answered = true; face.total++; face.ok++; record("face:"+face.target, true); setFaceFb("Дұрыс! " + d.clin, true); drawFace(); }
+  else if (best.dist <= 0.30){ setFaceFb("Жақын. Сәл " + (best.dn > 0 ? "жоғарырақ" : "төменірек") + " басып көріңіз."); }
+  else { face.answered = true; face.total++; record("face:"+face.target, false); setFaceFb(`Қате. Дұрыс орны жасыл белгімен көрсетілді. (Дұрыс: ${face.ok} / ${face.total})`); drawFace(); }
+}
+$("photoBtn").onclick = () => $("photoIn").click();
+$("photoIn").onchange = async e => {
+  const file = e.target.files[0]; if (!file) return;
+  $("status").textContent = "Сурет өңделуде…";
+  const img = new Image(); img.src = URL.createObjectURL(file);
+  try {
+    await img.decode();
+    const res = (await getFace()).detect(img);
+    const lm = res.faceLandmarks && res.faceLandmarks[0];
+    if (!lm || lm.length < 478){ $("status").textContent = "Бет табылмады. Бетті тура алдынан түсірілген, жарық жақсы, көзі ашық сурет жүктеңіз."; return; }
+    const iw = img.naturalWidth, ih = img.naturalHeight, g = faceGeom(lm, iw, ih);
+    Object.assign(face, { cam:false, img, iw, ih, s:Math.min(W/iw, H/ih), D:g.D, nx:g.nx, ny:g.ny, pts:g.pts, quiz:false });
+    face.ox = (W-iw*face.s)/2; face.oy = (H-ih*face.s)/2;
+    $("faceQuiz").textContent = "Өзімді тексеру"; $("faceFb").classList.add("hidden");
+    $("status").textContent = "Сурет дайын. Нүктені таңдап көріңіз."; $("startBox").classList.add("hidden");
+    renderFace(); drawFace();
+  } catch (err) {
+    $("status").textContent = "Суретті өңдеу мүмкін болмады. Интернет қосулы екенін тексеріп, қайта көріңіз.";
+    console.error(err);
+  }
+};
+$("tabFace").onclick = () => setMode("face");
+
+
+/* ---------- Клиникалық жағдайлар ---------- */
+let scenMode = false, curScen = null, lastScen = null;
+const SCEN = [
+  { id:"snuffbox", text:"Науқас жазық алақанына түсіп құлады. Білектің бас бармақ жағында ауырады, алғашқы рентгенде сынық көрінбейді. Қай нүктені басып тексересің?",
+    why:"Анатомиялық табакерка түбінде os scaphoideum жатыр. Осы жердегі ауыру scaphoid сынуына күдік туғызады: сүйектің қан тамыры нашар, сынық кеш анықталса, некроз қаупі бар." },
+  { id:"medianus", text:"Науқас түнде бас, сұқ және ортаңғы саусақтарының ұйып қалуынан оянады. Қай нервті қай аймақта тексересің?",
+    why:"Қарпалды өзек синдромы: n. medianus retinaculum flexorum астында қысылады. Тинель (нервті түрту) және Фален (білекті бүгіп ұстау) сынамалары қолданылады." },
+  { id:"radialis", text:"Шоктағы науқастың шеткі қан айналымын қолмен жылдам бағалау керек. Қай артерияның пульсін қайдан басасың?",
+    why:"Пульсті a. radialis-тен екі-үш саусақ ұшымен басады, бас бармақпен емес, өйткені оның өз пульсі сезіледі." },
+  { id:"ulnaris", text:"Артерияға катетер қоймас бұрын Аллен сынамасы жасалады. Қолға қан келетін екінші көз, ульнарлық артерияның пульсі қай жерде басылады?",
+    why:"A. ulnaris білекте m. flexor carpi ulnaris сіңірінің радиалды жағында, os pisiforme-ден проксимальды өтеді. Аллен сынамасында алақанның қайта қызаруы осы артерия арқылы қан келетінін көрсетеді." },
+  { id:"pisiform", text:"Гийон өзегінің ульнарлық (медиалды) шекарасын қай сүйек құрайды? Оны алақанның кіші саусақ жағынан тап.",
+    why:"Os pisiforme: m. flexor carpi ulnaris сіңірінің ішіндегі сезамоидты сүйек. Гийон өзегі осы сүйек пен hamulus ossis hamati арасында орналасады, n. ulnaris және a. ulnaris сол жерден өтеді." },
+  { id:"hamulus", text:"Гийон өзегінің радиалды (латералды) шекарасын құрайтын сүйек шығыңқысын тап.",
+    why:"Hamulus ossis hamati os pisiforme-нің дистальды-радиалды жағында. Гольф немесе теннис ракеткасын ұстағанда оның сынуы жиі болады, n. ulnaris-тің терең тармағы оны айналып өтеді." },
+  { id:"tubscaph", text:"Қарпалды өзектің радиалды шекарасында retinaculum flexorum қай сүйек бұдырына бекиді? Алақан жағынан, бас бармақ негізінен тап.",
+    why:"Tuberculum ossis scaphoidei мен tuberculum ossis trapezii радиалды жағынан, os pisiforme мен hamulus ossis hamati ульнарлық жағынан retinaculum flexorum-ды ұстайды." },
+  { id:"lister", text:"Кәрі жіліктің дистальды сынығынан бірнеше апта кейін бас бармақты жазатын сіңір (m. extensor pollicis longus) үзілді. Сіңір қай сүйек шығыңқысын айналып өтеді? Қолдың сыртқы жағынан тап.",
+    why:"Tuberculum dorsale (Lister) сіңір үшін «шығыр» қызметін атқарады. Сынықтан кейін сіңірдің үйкеліске ұшырап, ақырындап үзілуі мүмкін." }
+];
+$("scenBtn").onclick = () => {
+  scenMode = !scenMode;
+  $("scenBtn").textContent = "Клиникалық жағдай режимі: " + (scenMode ? "қосулы" : "өшірулі");
+  newQuestion();
+};
+
+/* ---------- Прогрес (браузерде сақталады) ---------- */
+const PKEY = "anatomy_progress_v1"; let prog = {};
+try { prog = JSON.parse(localStorage.getItem(PKEY) || "{}"); } catch {}
+function record(id, ok){
+  const r = prog[id] || (prog[id] = { ok:0, bad:0 }); ok ? r.ok++ : r.bad++;
+  try { localStorage.setItem(PKEY, JSON.stringify(prog)); } catch {}
+  renderProgress();
+}
+function weight(id){ const r = prog[id]; return r ? 1 + 3*(r.bad/(r.ok+r.bad)) : 2; }
+function pickWeighted(items, idOf){
+  const ws = items.map(x => weight(idOf(x))); let t = Math.random()*ws.reduce((a,b)=>a+b,0);
+  for (let i = 0; i < items.length; i++){ t -= ws[i]; if (t <= 0) return items[i]; }
+  return items[items.length-1];
+}
+function renderProgress(){
+  const rows = [...POINTS.map(p => [p.id, p.kz]), ...FACE.map(f => ["face:"+f.id, f.kz]), ...POSE.map(p => ["pose:"+p.id, p.kz])]
+    .map(([id,name]) => { const r = prog[id]; return { name, ok:r?r.ok:0, bad:r?r.bad:0 }; })
+    .sort((a,b) => (b.bad/(b.ok+b.bad||1)) - (a.bad/(a.ok+a.bad||1)));
+  $("progress").innerHTML = rows.map(r => `<div>${r.name}: ${r.ok+r.bad ? r.ok+" дұрыс, "+r.bad+" қате" : "әлі жауап берілмеген"}</div>`).join("");
+}
+$("resetProg").onclick = () => { prog = {}; try { localStorage.removeItem(PKEY); } catch {} renderProgress(); };
+
+
+/* ---------- Үлгілерді жүктеу ---------- */
+const FACE_URL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+const POSE_URL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+const lmCache = {};
+async function mkVid(Cls, url, extra){
+  const fs = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+  for (const d of ["GPU","CPU"]){
+    try { return await Cls.createFromOptions(fs, { baseOptions:{ modelAssetPath:url, delegate:d }, runningMode:"VIDEO", ...extra }); }
+    catch (e) { if (d === "CPU") throw e; }
+  }
+}
+function getLm(k, make){
+  if (!(k in lmCache)){ lmCache[k] = null; make().then(v => lmCache[k] = v).catch(e => { console.error(e); $("status").textContent = "Үлгі жүктелмеді. Интернетті тексеріп, бетті қайта ашыңыз."; }); }
+  return lmCache[k];
+}
+
+/* ---------- Бет: камерамен ---------- */
+$("faceCamBtn").onclick = () => {
+  face.cam = true; face.quiz = false; face.pts = []; $("faceFb").classList.add("hidden"); $("faceQuiz").textContent = "Өзімді тексеру";
+  $("startBox").classList.toggle("hidden", running); renderFace(); drawFace();
+};
+function updateFaceCam(res){
+  const lm = res.faceLandmarks && res.faceLandmarks[0];
+  if (!lm || lm.length < 478){ face.pts = []; $("status").textContent = "Бет көрінбейді. Камераға тура қараңыз, жарық бетке түссін."; return; }
+  const g = faceGeom(lm.map(p => ({ x:1-p.x, y:p.y })), W, H);
+  Object.assign(face, { D:g.D, nx:g.nx, ny:g.ny, pts:g.pts }); $("status").textContent = "Бет табылды";
+}
+
+/* ---------- Мойын және шынтақ ---------- */
+const POSE = [
+  { id:"carotid", reg:"neck", type:"artery", lat:"A. carotis communis (пульсі)", kz:"Жалпы ұйқы артериясы", ru:"Общая сонная артерия",
+    how:"Қалқанша шеміршектің деңгейінде, m. sternocleidomastoideus-тың алдыңғы (медиалды) жиегінде. Екі саусақпен жеңіл басыңыз.",
+    clin:"Каротид пульсі. Екі жақты бір мезгілде басуға болмайды, қатты баспаңыз: sinus caroticus рефлексі брадикардия мен талып қалуға әкелуі мүмкін." },
+  { id:"thyroid", reg:"neck", type:"bone", lat:"Cartilago thyroidea", kz:"Қалқанша шеміршек", ru:"Щитовидный хрящ",
+    how:"Мойынның ортаңғы сызығында, бақылау нүктесі ретінде: C4–C5 деңгейіне сәйкес келеді, жұту кезінде жоғары қозғалады.",
+    clin:"Каротид пульсін іздейтін деңгейдің бағдары; трахея мен көмей бағдары." },
+  { id:"jugular", reg:"neck", type:"bone", lat:"Incisura jugularis", kz:"Мойын ойығы", ru:"Яремная вырезка",
+    how:"Төс сүйегінің жоғарғы жиегіндегі ойық, мойынның төменгі ортаңғы сызығында.",
+    clin:"Трахея орнын бағалау (ауытқуы) және мойын мен кеуде аймағының бағдары." },
+  { id:"epimed", reg:"elbow", type:"nerve", lat:"Epicondylus medialis (n. ulnaris)", kz:"Иық сүйегінің ішкі шығыңқысы", ru:"Медиальный надмыщелок",
+    how:"Шынтақтың дене жағындағы сүйек шығыңқысы. Оның артындағы ойықта n. ulnaris өтеді.",
+    clin:"«Шынтақ жүйкесі» соққысы: кіші саусаққа тоқ жүріп өткендей сезім; n. ulnaris қысылуы." },
+  { id:"epilat", reg:"elbow", type:"bone", lat:"Epicondylus lateralis", kz:"Иық сүйегінің сыртқы шығыңқысы", ru:"Латеральный надмыщелок",
+    how:"Шынтақтың сыртқы жағындағы сүйек шығыңқысы, медиалды шығыңқымен қарама-қарсы жатады.",
+    clin:"Теннис шынтағы (epicondylitis lateralis): шығыңқы маңындағы ауыру." },
+  { id:"brachial", reg:"elbow", type:"artery", lat:"A. brachialis (шынтақ шұңқырында)", kz:"Иық артериясы", ru:"Плечевая артерия",
+    how:"Fossa cubitalis ішінде, biceps brachii сіңірінің медиалды жағында. Екі-үш саусақпен жеңіл басыңыз.",
+    clin:"Қан қысымын өлшеу кезінде фонендоскоп қойылатын жер; қолдың қан айналымын бағалау." }
+];
+const pose = { pts:[], sel:"carotid", quiz:false, target:null, answered:false, ok:0, total:0 };
+
+function updatePose(res){
+  const q = res.landmarks && res.landmarks[0];
+  if (!q){ pose.pts = []; $("status").textContent = "Дене көрінбейді. Кеудеңіз бен басыңыз толық көрінсін."; return; }
+  const P = q.map(p => ({ x:(1-p.x)*W, y:p.y*H, v:p.visibility }));
+  const A = P[11], B = P[12], M = { x:(A.x+B.x)/2, y:(A.y+B.y)/2 }, Mo = { x:(P[9].x+P[10].x)/2, y:(P[9].y+P[10].y)/2 };
+  const S = Math.hypot(A.x-B.x, A.y-B.y), ax = Mo.x-M.x, ay = Mo.y-M.y, an = Math.hypot(ax,ay) || 1, sx = -ay/an, sy = ax/an;
+  const pts = [], add = (id,pos,r) => pts.push({ id, pos, r });
+  const at = (t,l) => ({ x:M.x+ax*t+sx*l*S, y:M.y+ay*t+sy*l*S });
+  add("thyroid", at(0.5,0), 0.05*S); add("jugular", at(-0.2,0), 0.05*S);
+  add("carotid", at(0.5,0.07), 0.05*S); add("carotid", at(0.5,-0.07), 0.05*S);
+  for (const [el,wr] of [[13,15],[14,16]]){
+    const E = P[el], R = P[wr]; if ((E.v||0) < 0.5 || (R.v||0) < 0.5) continue;
+    const Lf = Math.hypot(R.x-E.x, R.y-E.y) || 1, fx = (R.x-E.x)/Lf, fy = (R.y-E.y)/Lf;
+    let px = -fy, py = fx; if (px*(E.x-M.x) + py*(E.y-M.y) < 0){ px = -px; py = -py; }
+    const e = k => ({ x:E.x+px*k*Lf, y:E.y+py*k*Lf });
+    add("epilat", e(0.14), 0.06*Lf); add("epimed", e(-0.14), 0.06*Lf); add("brachial", e(-0.05), 0.05*Lf);
+  }
+  pose.pts = pts; $("status").textContent = "Дене табылды";
+}
+function drawPose(){
+  ctx.save(); ctx.translate(W,0); ctx.scale(-1,1); ctx.drawImage(video,0,0,W,H); ctx.restore();
+  const selReg = POSE.find(d => d.id === pose.sel).reg;
+  for (const p of pose.pts){
+    const d = POSE.find(x => x.id === p.id), c = COLORS[d.type];
+    if (pose.quiz){ if (pose.answered && p.id === pose.target){ circle(p.pos, p.r, "#1F7A4D", "#1F7A4D55"); label(p.pos, d.lat); } continue; }
+    if (d.reg !== selReg) continue;
+    const sel = p.id === pose.sel; circle(p.pos, sel ? p.r : p.r*0.45, c, sel ? c+"55" : c+"AA"); if (sel) label(p.pos, d.lat);
+  }
+}
+function setPoseFb(t, ok){ const f = $("poseFb"); f.textContent = t; f.className = "fb" + (ok ? " ok" : ""); }
+function renderPose(){
+  $("posePts").innerHTML = POSE.map(d =>
+    `<button class="pt" aria-pressed="${!pose.quiz && d.id===pose.sel}" data-id="${d.id}"><span class="dot" style="background:${COLORS[d.type]}"></span>${d.kz}&nbsp;<span style="color:var(--muted);font-size:13px">(${d.reg==="neck"?"мойын":"шынтақ"})</span></button>`).join("");
+  $("posePts").querySelectorAll(".pt").forEach(b => b.onclick = () => {
+    pose.sel = b.dataset.id; pose.quiz = false; $("poseQuiz").textContent = "Өзімді тексеру"; $("poseFb").classList.add("hidden"); renderPose(); });
+  const d = POSE.find(x => x.id === pose.sel);
+  $("poseInfo").innerHTML = `<h2>${d.lat}</h2><p class="names">${d.kz} · ${d.ru}</p><dl><dt>Қайдан табылады</dt><dd>${d.how}</dd><dt>Клиникалық мәні</dt><dd>${d.clin}</dd></dl>`;
+}
+function poseQuestion(){
+  pose.target = pickWeighted(POSE.filter(d => d.id !== pose.target), d => "pose:"+d.id).id; pose.answered = false;
+  setPoseFb(`${POSE.find(d => d.id === pose.target).lat} қай жерде? Экранды басыңыз. (Дұрыс: ${pose.ok} / ${pose.total})`); renderPose();
+}
+$("poseQuiz").onclick = () => {
+  if (!pose.pts.length){ $("status").textContent = "Алдымен камераға денеңізді көрсетіңіз."; return; }
+  pose.quiz = true; $("poseQuiz").textContent = "Келесі сұрақ"; poseQuestion();
+};
+function poseClick(e){
+  if (!pose.quiz || pose.answered || !pose.pts.length) return;
+  const r = cv.getBoundingClientRect(), x = (e.clientX-r.left)*W/r.width, y = (e.clientY-r.top)*H/r.height;
+  let best = null;
+  for (const p of pose.pts.filter(q => q.id === pose.target)){
+    const d = Math.hypot(x-p.pos.x, y-p.pos.y)/p.r; if (best === null || d < best) best = d;
+  }
+  const d = POSE.find(q => q.id === pose.target);
+  if (best <= 1.2){ pose.answered = true; pose.total++; pose.ok++; record("pose:"+pose.target, true); setPoseFb("Дұрыс! " + d.clin, true); }
+  else if (best <= 2.5){ setPoseFb("Жақын. Басқа жерден қайта басып көріңіз."); }
+  else { pose.answered = true; pose.total++; record("pose:"+pose.target, false); setPoseFb(`Қате. Дұрыс орны жасыл белгімен көрсетілді. (Дұрыс: ${pose.ok} / ${pose.total})`); }
+}
+$("tabPose").onclick = () => setMode("pose");
+
+$("startBtn").onclick = start;
+$("tabLearn").onclick = () => setMode("learn");
+$("tabFind").onclick = () => setMode("find");
+$("nextBtn").onclick = newQuestion;
+renderList(); renderInfo(); renderProgress();
+</script>
+</body>
+</html>
