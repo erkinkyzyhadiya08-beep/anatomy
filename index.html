@@ -166,7 +166,17 @@ const COLORS = { artery:"#C2243B", nerve:"#D99A00", bone:"#2D6C8C" };
 const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
 const video = document.createElement("video"); video.playsInline = true; video.muted = true;
 const $ = id => document.getElementById(id);
-const W = cv.width, H = cv.height;
+let W = cv.width, H = cv.height;
+function setSize(w, h){
+  cv.width = w; cv.height = h; W = w; H = h;
+  document.querySelector(".stage").style.aspectRatio = w + " / " + h;
+  if (face.img){ face.s = Math.min(W/face.iw, H/face.ih); face.ox = (W-face.iw*face.s)/2; face.oy = (H-face.ih*face.s)/2; }
+}
+function smoothPts(prev, next){
+  if (prev.length !== next.length) return next;
+  return next.map((n,i) => { const o = prev[i]; if (o.id !== n.id) return n;
+    return { ...n, pos:{ x:o.pos.x*0.6+n.pos.x*0.4, y:o.pos.y*0.6+n.pos.y*0.4 } }; });
+}
 
 let landmarker = null, running = false, mode = "learn", selected = POINTS[0].id;
 let target = null, answered = false, dwellStart = 0, revealUntil = 0;
@@ -317,8 +327,8 @@ async function start(){
     const opts = d => ({ baseOptions:{ modelAssetPath:"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task", delegate:d }, runningMode:"VIDEO", numHands:2 });
     try { landmarker = await HandLandmarker.createFromOptions(fs, opts("GPU")); }
     catch { landmarker = await HandLandmarker.createFromOptions(fs, opts("CPU")); }
-    const stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:"user", width:{ideal:1280}, height:{ideal:720} }, audio:false });
-    video.srcObject = stream; await video.play();
+    const stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:"user", width:{ideal:640}, height:{ideal:480} }, audio:false });
+    video.srcObject = stream; await video.play(); setSize(video.videoWidth || 640, video.videoHeight || 480);
     $("startBox").classList.add("hidden"); running = true; loop();
   } catch (err) {
     $("startBtn").disabled = false;
@@ -326,12 +336,12 @@ async function start(){
     console.error(err);
   }
 }
-let lastTs = -1;
+let lastTs = -1, lastDet = 0, prevLm = [];
 function loop(){
   if (!running) return;
-  if (video.readyState >= 2 && video.currentTime !== lastTs){
+  if (video.readyState >= 2 && video.currentTime !== lastTs && performance.now() - lastDet > 60){
     lastTs = video.currentTime;
-    const now = performance.now();
+    const now = performance.now(); lastDet = now;
     if (mode === "pose"){
       const pl = getLm("pose", () => mkVid(PoseLandmarker, POSE_URL, { numPoses:1 }));
       if (pl) updatePose(pl.detectForVideo(video, now)); else $("status").textContent = "Үлгі жүктелуде…";
@@ -341,8 +351,12 @@ function loop(){
         if (fl) updateFaceCam(fl.detectForVideo(video, now)); else $("status").textContent = "Үлгі жүктелуде…";
       }
     } else {
-      const res = landmarker.detectForVideo(video, now);
-      hands = (res.landmarks || []).map(makeFrame);
+      const res = landmarker.detectForVideo(video, now), raw = res.landmarks || [];
+      raw.forEach((lm,i) => { const pv = prevLm[i];
+        if (pv && Math.abs(pv[0].x-lm[0].x) + Math.abs(pv[0].y-lm[0].y) < 0.2)
+          lm.forEach((q,j) => { q.x = pv[j].x*0.5 + q.x*0.5; q.y = pv[j].y*0.5 + q.y*0.5; }); });
+      prevLm = raw.map(l => l.map(q => ({ x:q.x, y:q.y })));
+      hands = raw.map(makeFrame);
       $("status").textContent = hands.length ? `Табылған қол: ${hands.length}` : "Қол көрінбейді. Қолыңызды камераға жақсы жарықта көрсетіңіз.";
       checkPointing(now);
     }
@@ -540,7 +554,7 @@ function updateFaceCam(res){
   const lm = res.faceLandmarks && res.faceLandmarks[0];
   if (!lm || lm.length < 478){ face.pts = []; $("status").textContent = "Бет көрінбейді. Камераға тура қараңыз, жарық бетке түссін."; return; }
   const g = faceGeom(lm.map(p => ({ x:1-p.x, y:p.y })), W, H);
-  Object.assign(face, { D:g.D, nx:g.nx, ny:g.ny, pts:g.pts }); $("status").textContent = "Бет табылды";
+  Object.assign(face, { D:g.D, nx:g.nx, ny:g.ny, pts:smoothPts(face.pts, g.pts) }); $("status").textContent = "Бет табылды";
 }
 
 /* ---------- Мойын және шынтақ ---------- */
@@ -583,7 +597,7 @@ function updatePose(res){
     const e = k => ({ x:E.x+px*k*Lf, y:E.y+py*k*Lf });
     add("epilat", e(0.14), 0.06*Lf); add("epimed", e(-0.14), 0.06*Lf); add("brachial", e(-0.05), 0.05*Lf);
   }
-  pose.pts = pts; $("status").textContent = "Дене табылды";
+  pose.pts = smoothPts(pose.pts, pts); $("status").textContent = "Дене табылды";
 }
 function drawPose(){
   ctx.save(); ctx.translate(W,0); ctx.scale(-1,1); ctx.drawImage(video,0,0,W,H); ctx.restore();
