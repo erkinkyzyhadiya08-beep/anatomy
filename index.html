@@ -102,7 +102,7 @@ button:focus-visible,.tab:focus-visible,.pt:focus-visible{outline:3px solid var(
     </div>
     <div id="poseView" class="hidden">
       <p class="q">Мойын және шынтақ</p>
-      <p style="color:var(--muted);font-size:14px;margin:0 0 12px">Мойын үшін кеудеңіз бен басыңыз толық көрінсін. Шынтақ үшін қолыңызды алға созып, алақан камераға қарасын.</p>
+      <p style="color:var(--muted);font-size:14px;margin:0 0 12px">Мойын үшін: басыңыз бен мойныңыз көрінсін, камераға тура қараңыз, иегіңізді көтермеңіз. Шынтақ үшін: қолыңызды алға созып, алақан камераға қарасын.</p>
       <div class="pts" id="posePts"></div><div class="info" id="poseInfo"></div>
       <button id="poseQuiz" class="ghost" style="margin-top:14px">Өзімді тексеру</button>
       <div class="fb hidden" id="poseFb"></div>
@@ -343,8 +343,13 @@ function loop(){
     lastTs = video.currentTime;
     const now = performance.now(); lastDet = now;
     if (mode === "pose"){
-      const pl = getLm("pose", () => mkVid(PoseLandmarker, POSE_URL, { numPoses:1 }));
-      if (pl) updatePose(pl.detectForVideo(video, now)); else $("status").textContent = "Үлгі жүктелуде…";
+      if (curReg() === "neck"){
+        const fl = getLm("face", () => mkVid(FaceLandmarker, FACE_URL, { numFaces:1 }));
+        if (fl) updateNeck(fl.detectForVideo(video, now)); else $("status").textContent = "Үлгі жүктелуде…";
+      } else {
+        const pl = getLm("pose", () => mkVid(PoseLandmarker, POSE_URL, { numPoses:1 }));
+        if (pl) updatePose(pl.detectForVideo(video, now)); else $("status").textContent = "Үлгі жүктелуде…";
+      }
     } else if (mode === "face"){
       if (face.cam){
         const fl = getLm("face", () => mkVid(FaceLandmarker, FACE_URL, { numFaces:1 }));
@@ -588,8 +593,8 @@ function updatePose(res){
   const S = Math.hypot(A.x-B.x, A.y-B.y), ax = Mo.x-M.x, ay = Mo.y-M.y, an = Math.hypot(ax,ay) || 1, sx = -ay/an, sy = ax/an;
   const pts = [], add = (id,pos,r) => pts.push({ id, pos, r });
   const at = (t,l) => ({ x:M.x+ax*t+sx*l*S, y:M.y+ay*t+sy*l*S });
-  add("thyroid", at(0.5,0), 0.05*S); add("jugular", at(-0.2,0), 0.05*S);
-  add("carotid", at(0.5,0.07), 0.05*S); add("carotid", at(0.5,-0.07), 0.05*S);
+  
+  
   for (const [el,wr] of [[13,15],[14,16]]){
     const E = P[el], R = P[wr]; if ((E.v||0) < 0.5 || (R.v||0) < 0.5) continue;
     const Lf = Math.hypot(R.x-E.x, R.y-E.y) || 1, fx = (R.x-E.x)/Lf, fy = (R.y-E.y)/Lf;
@@ -598,6 +603,21 @@ function updatePose(res){
     add("epilat", e(0.14), 0.06*Lf); add("epimed", e(-0.14), 0.06*Lf); add("brachial", e(-0.05), 0.05*Lf);
   }
   pose.pts = smoothPts(pose.pts, pts); $("status").textContent = "Дене табылды";
+}
+function curReg(){ return POSE.find(d => d.id === pose.sel).reg; }
+/* Мойын иектен есептеледі. Өлшем бірлігі D: қарашықтар арасы (~6,3 см). */
+function updateNeck(res){
+  const lm = res.faceLandmarks && res.faceLandmarks[0];
+  if (!lm || lm.length < 478){ pose.pts = []; $("status").textContent = "Бет көрінбейді. Камераға тура қараңыз, жарық бетке түссін."; return; }
+  const P = i => ({ x:(1-lm[i].x)*W, y:lm[i].y*H });
+  const A = P(468), B = P(473), men = P(152), mid = { x:(A.x+B.x)/2, y:(A.y+B.y)/2 };
+  const D = Math.hypot(A.x-B.x, A.y-B.y) || 1;
+  let ux = men.x-mid.x, uy = men.y-mid.y; const ul = Math.hypot(ux,uy) || 1; ux /= ul; uy /= ul;
+  const sx = -uy, sy = ux, at = (k,l) => ({ x:men.x+(ux*k+sx*l)*D, y:men.y+(uy*k+sy*l)*D });
+  const pts = [], add = (id,pos) => pts.push({ id, pos, r:0.3*D });
+  add("thyroid", at(0.9,0)); add("jugular", at(1.85,0));
+  add("carotid", at(0.85,0.38)); add("carotid", at(0.85,-0.38));
+  pose.pts = smoothPts(pose.pts, pts); $("status").textContent = "Мойын белгіленді";
 }
 function drawPose(){
   ctx.save(); ctx.translate(W,0); ctx.scale(-1,1); ctx.drawImage(video,0,0,W,H); ctx.restore();
@@ -619,7 +639,7 @@ function renderPose(){
   $("poseInfo").innerHTML = `<h2>${d.lat}</h2><p class="names">${d.kz} · ${d.ru}</p><dl><dt>Қайдан табылады</dt><dd>${d.how}</dd><dt>Клиникалық мәні</dt><dd>${d.clin}</dd></dl>`;
 }
 function poseQuestion(){
-  pose.target = pickWeighted(POSE.filter(d => d.id !== pose.target), d => "pose:"+d.id).id; pose.answered = false;
+  pose.target = pickWeighted(POSE.filter(d => d.id !== pose.target && d.reg === curReg()), d => "pose:"+d.id).id; pose.answered = false;
   setPoseFb(`${POSE.find(d => d.id === pose.target).lat} қай жерде? Экранды басыңыз. (Дұрыс: ${pose.ok} / ${pose.total})`); renderPose();
 }
 $("poseQuiz").onclick = () => {
