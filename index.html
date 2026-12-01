@@ -103,6 +103,7 @@ button:focus-visible,.tab:focus-visible,.pt:focus-visible{outline:3px solid var(
     <div id="poseView" class="hidden">
       <p class="q">Мойын және шынтақ</p>
       <p style="color:var(--muted);font-size:14px;margin:0 0 12px">Мойын үшін: басыңыз бен мойныңыз көрінсін, камераға тура қараңыз, иегіңізді көтермеңіз. Шынтақ үшін: қолыңызды алға созып, алақан камераға қарасын.</p>
+      <div style="margin-bottom:12px"><button id="neckPhotoBtn">Мойын: сурет жүктеу</button> <button id="neckCamBtn" class="ghost">Камерамен</button></div>
       <div class="pts" id="posePts"></div><div class="info" id="poseInfo"></div>
       <button id="poseQuiz" class="ghost" style="margin-top:14px">Өзімді тексеру</button>
       <div class="fb hidden" id="poseFb"></div>
@@ -343,7 +344,8 @@ function loop(){
     lastTs = video.currentTime;
     const now = performance.now(); lastDet = now;
     if (mode === "pose"){
-      if (curReg() === "neck"){
+      if (curReg() === "neck" && pose.photo){ /* сурет: камера қажет емес */ }
+      else if (curReg() === "neck"){
         const fl = getLm("face", () => mkVid(FaceLandmarker, FACE_URL, { numFaces:1 }));
         if (fl) updateNeck(fl.detectForVideo(video, now)); else $("status").textContent = "Үлгі жүктелуде…";
       } else {
@@ -461,7 +463,7 @@ function faceClick(e){
   else if (best.dist <= 0.30){ setFaceFb("Жақын. Сәл " + (best.dn > 0 ? "жоғарырақ" : "төменірек") + " басып көріңіз."); }
   else { face.answered = true; face.total++; record("face:"+face.target, false); setFaceFb(`Қате. Дұрыс орны жасыл белгімен көрсетілді. (Дұрыс: ${face.ok} / ${face.total})`); drawFace(); }
 }
-$("photoBtn").onclick = () => $("photoIn").click();
+$("photoBtn").onclick = () => { photoFor = "face"; $("photoIn").click(); };
 $("photoIn").onchange = async e => {
   const file = e.target.files[0]; if (!file) return;
   $("status").textContent = "Сурет өңделуде…";
@@ -476,7 +478,11 @@ $("photoIn").onchange = async e => {
     face.ox = (W-iw*face.s)/2; face.oy = (H-ih*face.s)/2;
     $("faceQuiz").textContent = "Өзімді тексеру"; $("faceFb").classList.add("hidden");
     $("status").textContent = "Сурет дайын. Нүктені таңдап көріңіз."; $("startBox").classList.add("hidden");
-    renderFace(); drawFace();
+    if (photoFor === "neck"){
+      pose.img = img; pose.iw = iw; pose.ih = ih; pose.ph = neckFromLm(lm, iw, ih); pose.photo = true; pose.quiz = false;
+      if (curReg() !== "neck") pose.sel = "carotid";
+      $("poseQuiz").textContent = "Өзімді тексеру"; $("poseFb").classList.add("hidden"); renderPose(); drawPose();
+    } else { renderFace(); drawFace(); }
   } catch (err) {
     $("status").textContent = "Суретті өңдеу мүмкін болмады. Интернет қосулы екенін тексеріп, қайта көріңіз.";
     console.error(err);
@@ -583,7 +589,7 @@ const POSE = [
     how:"Fossa cubitalis ішінде, biceps brachii сіңірінің медиалды жағында. Екі-үш саусақпен жеңіл басыңыз.",
     clin:"Қан қысымын өлшеу кезінде фонендоскоп қойылатын жер; қолдың қан айналымын бағалау." }
 ];
-const pose = { pts:[], sel:"carotid", quiz:false, target:null, answered:false, ok:0, total:0 };
+const pose = { photo:false, ph:null, img:null, iw:0, ih:0, pts:[], sel:"carotid", quiz:false, target:null, answered:false, ok:0, total:0 };
 
 function updatePose(res){
   const q = res.landmarks && res.landmarks[0];
@@ -620,7 +626,11 @@ function updateNeck(res){
   pose.pts = smoothPts(pose.pts, pts); $("status").textContent = "Мойын белгіленді";
 }
 function drawPose(){
-  ctx.save(); ctx.translate(W,0); ctx.scale(-1,1); ctx.drawImage(video,0,0,W,H); ctx.restore();
+  if (pose.photo && curReg() === "neck" && pose.img){
+    const s = Math.min(W/pose.iw, H/pose.ih), ox = (W-pose.iw*s)/2, oy = (H-pose.ih*s)/2;
+    ctx.fillStyle = "#0f1a20"; ctx.fillRect(0,0,W,H); ctx.drawImage(pose.img, ox, oy, pose.iw*s, pose.ih*s);
+    pose.pts = pose.ph.pts.map(p => ({ id:p.id, pos:{ x:ox+p.pos.x*s, y:oy+p.pos.y*s }, r:p.r*s }));
+  } else { ctx.save(); ctx.translate(W,0); ctx.scale(-1,1); ctx.drawImage(video,0,0,W,H); ctx.restore(); }
   const selReg = POSE.find(d => d.id === pose.sel).reg;
   for (const p of pose.pts){
     const d = POSE.find(x => x.id === p.id), c = COLORS[d.type];
@@ -630,7 +640,7 @@ function drawPose(){
   }
 }
 function setPoseFb(t, ok){ const f = $("poseFb"); f.textContent = t; f.className = "fb" + (ok ? " ok" : ""); }
-function renderPose(){
+function renderPose0(){
   $("posePts").innerHTML = POSE.map(d =>
     `<button class="pt" aria-pressed="${!pose.quiz && d.id===pose.sel}" data-id="${d.id}"><span class="dot" style="background:${COLORS[d.type]}"></span>${d.kz}&nbsp;<span style="color:var(--muted);font-size:13px">(${d.reg==="neck"?"мойын":"шынтақ"})</span></button>`).join("");
   $("posePts").querySelectorAll(".pt").forEach(b => b.onclick = () => {
@@ -646,7 +656,7 @@ $("poseQuiz").onclick = () => {
   if (!pose.pts.length){ $("status").textContent = "Алдымен камераға денеңізді көрсетіңіз."; return; }
   pose.quiz = true; $("poseQuiz").textContent = "Келесі сұрақ"; poseQuestion();
 };
-function poseClick(e){
+function poseClick0(e){
   if (!pose.quiz || pose.answered || !pose.pts.length) return;
   const r = cv.getBoundingClientRect(), x = (e.clientX-r.left)*W/r.width, y = (e.clientY-r.top)*H/r.height;
   let best = null;
@@ -659,6 +669,29 @@ function poseClick(e){
   else { pose.answered = true; pose.total++; record("pose:"+pose.target, false); setPoseFb(`Қате. Дұрыс орны жасыл белгімен көрсетілді. (Дұрыс: ${pose.ok} / ${pose.total})`); }
 }
 $("tabPose").onclick = () => setMode("pose");
+
+
+/* ---------- Мойын: сурет арқылы ---------- */
+let photoFor = "face";
+function neckFromLm(lm, iw, ih){
+  const P = i => ({ x:lm[i].x*iw, y:lm[i].y*ih });
+  const A = P(468), B = P(473), men = P(152), mid = { x:(A.x+B.x)/2, y:(A.y+B.y)/2 };
+  const D = Math.hypot(A.x-B.x, A.y-B.y) || 1;
+  let ux = men.x-mid.x, uy = men.y-mid.y; const ul = Math.hypot(ux,uy) || 1; ux /= ul; uy /= ul;
+  const sx = -uy, sy = ux, pts = [];
+  const at = (k,l) => ({ x:men.x+(ux*k+sx*l)*D, y:men.y+(uy*k+sy*l)*D }), add = (id,pos) => pts.push({ id, pos, r:0.3*D });
+  add("thyroid", at(0.9,0)); add("jugular", at(1.85,0)); add("carotid", at(0.85,0.38)); add("carotid", at(0.85,-0.38));
+  return { pts };
+}
+function renderPose(){
+  renderPose0();
+  const ph = pose.photo && curReg() === "neck";
+  $("startBox").classList.toggle("hidden", running || ph);
+  if (ph) drawPose();
+}
+function poseClick(e){ poseClick0(e); if (pose.photo && curReg() === "neck") drawPose(); }
+$("neckPhotoBtn").onclick = () => { photoFor = "neck"; $("photoIn").click(); };
+$("neckCamBtn").onclick = () => { pose.photo = false; pose.pts = []; pose.quiz = false; $("poseFb").classList.add("hidden"); $("poseQuiz").textContent = "Өзімді тексеру"; renderPose(); };
 
 $("startBtn").onclick = start;
 $("tabLearn").onclick = () => setMode("learn");
