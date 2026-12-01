@@ -98,6 +98,7 @@ button:focus-visible,.tab:focus-visible,.pt:focus-visible{outline:3px solid var(
       <div class="pts" id="facePts" style="margin-top:14px"></div>
       <div class="info" id="faceInfo"></div>
       <button id="faceQuiz" class="ghost" style="margin-top:14px">Өзімді тексеру</button>
+      <button id="faceScenBtn" class="ghost" style="margin-top:8px">Клиникалық жағдай режимі: өшірулі</button>
       <div class="fb hidden" id="faceFb"></div>
     </div>
     <div id="poseView" class="hidden">
@@ -106,6 +107,7 @@ button:focus-visible,.tab:focus-visible,.pt:focus-visible{outline:3px solid var(
       <div style="margin-bottom:12px"><button id="neckPhotoBtn">Мойын: сурет жүктеу</button> <button id="neckCamBtn" class="ghost">Камерамен</button></div>
       <div class="pts" id="posePts"></div><div class="info" id="poseInfo"></div>
       <button id="poseQuiz" class="ghost" style="margin-top:14px">Өзімді тексеру</button>
+      <button id="poseScenBtn" class="ghost" style="margin-top:8px">Клиникалық жағдай режимі: өшірулі</button>
       <div class="fb hidden" id="poseFb"></div>
     </div>
   </aside>
@@ -159,9 +161,24 @@ const POINTS = [
     lat:"Tuberculum dorsale radii (Lister)", kz:"Кәрі жіліктің арқа бұдыры (Листер)", ru:"Дорсальный бугорок лучевой кости (Листера)",
     view:"Қолдың сыртқы беті камераға қараған күйде",
     how:"Қолдың сыртқы жағында, білек буынының проксимальды жағында, ортаңғы саусақ сызығына жақын шығыңқы сүйек бұдыры. Оның ульнарлық жағынан m. extensor pollicis longus сіңірі өтеді.",
-    clin:"M. extensor pollicis longus сіңірінің «шығыры»; кәрі жіліктің дистальды сынығынан кейін осы сіңірдің үзілу қаупі." }
+    clin:"M. extensor pollicis longus сіңірінің «шығыры»; кәрі жіліктің дистальды сынығынан кейін осы сіңірдің үзілу қаупі." },
+  { id:"az_median", side:"palm", type:"zmedian", zone:"median", lm:8, r:0.10,
+    lat:"N. medianus: автономды аймақ", kz:"Ортаңғы нервтің автономды аймағы (сұқ саусақ ұшы)", ru:"Автономная зона срединного нерва",
+    view:"Алақан камераға қараған күйде",
+    how:"Сұқ саусақтың ұшы (алақан жағы). Сары аймақ: бас бармақ, сұқ, ортаңғы саусақ, атсыз саусақтың жартысы және алақанның бас бармақ жағы.",
+    clin:"Осы нүктедегі сезімнің жоғалуы n. medianus зақымдануын көрсетеді (қарпалды өзек, иық пен білек жарақаты)." },
+  { id:"az_ulnar", side:"palm", type:"zulnar", zone:"ulnar", lm:20, r:0.10,
+    lat:"N. ulnaris: автономды аймақ", kz:"Шынтақ нервінің автономды аймағы (шынашақ ұшы)", ru:"Автономная зона локтевого нерва",
+    view:"Алақан камераға қараған күйде",
+    how:"Шынашақтың ұшы. Күлгін аймақ: шынашақ, атсыз саусақтың жартысы және алақанның шынашақ жағы.",
+    clin:"Сезімнің жоғалуы n. ulnaris зақымдануын көрсетеді (шынтақ немесе Гийон өзегі). Қосымша Фроман сынамасы жасалады." },
+  { id:"az_radial", side:"dorsum", type:"zradial", zone:"radial", lm:[2,5], r:0.12,
+    lat:"N. radialis: автономды аймақ", kz:"Кәрі жілік нервінің автономды аймағы (бас бармақ пен сұқ саусақ арасы)", ru:"Автономная зона лучевого нерва",
+    view:"Қолдың сыртқы беті камераға қараған күйде",
+    how:"Қолдың сыртқы жағында бас бармақ пен сұқ саусақ арасындағы үшбұрышты тері. Жасыл аймақ: қол сыртының бас бармақ жағы мен бас бармақ, сұқ, ортаңғы саусақтардың негізгі бөлігі.",
+    clin:"Осы жердегі сезімнің жоғалуы n. radialis зақымдануын көрсетеді. Жарақатта қол салбырап түседі (wrist drop)." }
 ];
-const COLORS = { artery:"#C2243B", nerve:"#D99A00", bone:"#2D6C8C" };
+const COLORS = { artery:"#C2243B", nerve:"#D99A00", bone:"#2D6C8C", zmedian:"#D99A00", zulnar:"#8E44AD", zradial:"#2D8C5A" };
 
 /* ---------- Элементтер ---------- */
 const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
@@ -196,7 +213,7 @@ function makeFrame(lm){
     at:(du,dv)=>({ x:w.x+L*(du*ux+dv*vx), y:w.y+L*(du*uy+dv*vy) }) };
 }
 function measure(pt, h, pos){
-  const t = h.at(pt.du, pt.dv), dx = pos.x-t.x, dy = pos.y-t.y;
+  const t = ptPos(pt, h), dx = pos.x-t.x, dy = pos.y-t.y;
   return { dist:Math.hypot(dx,dy)/h.L,
            du:(dx*h.ux+dy*h.uy)/h.L, dv:(dx*h.vx+dy*h.vy)/h.L };
 }
@@ -209,15 +226,16 @@ function hintText(m, pt){
 
 /* ---------- Сурет салу ---------- */
 function circle(p, r, color, fill){
-  ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI*2);
-  if (fill){ ctx.fillStyle = fill; ctx.fill(); }
-  ctx.lineWidth = 3; ctx.strokeStyle = color; ctx.stroke();
+  const big = !!fill && /55$/.test(fill);
+  if (big){ ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI*2); ctx.fillStyle = color+"22"; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = color; ctx.stroke(); }
+  ctx.beginPath(); ctx.arc(p.x, p.y, big ? 4 : 3, 0, Math.PI*2); ctx.fillStyle = color; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = "#fff"; ctx.stroke();
 }
 function label(p, text){
-  ctx.font = "600 17px 'Noto Sans',sans-serif";
-  const w = ctx.measureText(text).width + 14;
-  ctx.fillStyle = "rgba(255,255,255,.92)"; ctx.fillRect(p.x+12, p.y-30, w, 26);
-  ctx.fillStyle = "#13242D"; ctx.fillText(text, p.x+19, p.y-12);
+  ctx.font = "600 14px 'Noto Sans',sans-serif";
+  const w = ctx.measureText(text).width + 16, x = Math.max(4, Math.min(p.x+10, W-w-4)), y = Math.max(4, p.y-30);
+  ctx.fillStyle = "rgba(19,36,45,.88)"; ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, w, 24, 6); else ctx.rect(x, y, w, 24);
+  ctx.fill(); ctx.fillStyle = "#fff"; ctx.fillText(text, x+8, y+17);
 }
 function draw(){
   if (mode === "face"){ if (face.cam) drawFace(); return; }
@@ -226,15 +244,16 @@ function draw(){
   const now = performance.now();
   for (const h of hands){
     if (mode === "learn"){
-      const selSide = POINTS.find(q => q.id === selected).side;
+      const sp = POINTS.find(q => q.id === selected), selSide = sp.side;
+      if (sp.zone) drawZone(h, sp.zone);
       for (const pt of POINTS){
         if (pt.side !== selSide) continue;
-        const p = h.at(pt.du, pt.dv), r = pt.r*h.L, c = COLORS[pt.type], sel = pt.id === selected;
+        const p = ptPos(pt, h), r = pt.r*h.L, c = COLORS[pt.type], sel = pt.id === selected;
         circle(p, sel ? r : r*0.45, c, sel ? c+"55" : c+"AA");
         if (sel) label(p, pt.lat);
       }
     } else if (target && now < revealUntil){
-      const p = h.at(target.du, target.dv);
+      const p = ptPos(target, h);
       circle(p, target.r*h.L, "#1F7A4D", "#1F7A4D55"); label(p, target.lat);
     }
   }
@@ -384,7 +403,7 @@ const FACE = [
     how:"Қарашық сызығында, төменгі жақтың екінші кіші азу тұсында, жақ денесінің төменгі жиегінен шамамен 1–1,5 см жоғары.",
     clin:"N. mentalis (V3, n. alveolaris inferior) шығатын жер: төменгі ерін мен иек терісінің сезімталдығы, ментальды жансыздандыру." }
 ];
-const face = { cam:false, img:null, iw:0, ih:0, ox:0, oy:0, s:1, D:1, nx:0, ny:1, pts:[], sel:"supra", quiz:false, target:null, answered:false, ok:0, total:0 };
+const face = { scenOn:false, scen:null, cam:false, img:null, iw:0, ih:0, ox:0, oy:0, s:1, D:1, nx:0, ny:1, pts:[], sel:"supra", quiz:false, target:null, answered:false, ok:0, total:0 };
 let faceLm = null;
 
 async function getFace(){
@@ -406,7 +425,7 @@ function faceGeom(lm, iw, ih){
   for (const p of [A,B]){
     const t = (men.x-p.x)*nx + (men.y-p.y)*ny;
     const at = k => ({ x:p.x+k*nx, y:p.y+k*ny });
-    pts.push({ id:"supra", pos:at(-0.30*D) }, { id:"infra", pos:at(0.43*D) }, { id:"mental", pos:at(t-0.20*D) });
+    pts.push({ id:"supra", pos:at(-0.30*D) }, { id:"infra", pos:at(0.32*D) }, { id:"mental", pos:at(t-0.20*D) });
   }
   return { D, nx, ny, pts };
 }
@@ -439,10 +458,12 @@ function renderFace(){
 }
 function setFaceFb(t, ok){ const f = $("faceFb"); f.textContent = t; f.className = "fb" + (ok ? " ok" : ""); }
 function faceQuestion(){
-  const pool = FACE.filter(f => f.id !== face.target);
-  face.target = pickWeighted(pool, f => "face:"+f.id).id; face.answered = false;
+  face.scen = null;
+  if (face.scenOn){ face.scen = pickWeighted(SCEN_FACE.filter(x => x.id !== face.target), x => "face:"+x.id); face.target = face.scen.id; }
+  else face.target = pickWeighted(FACE.filter(f => f.id !== face.target), f => "face:"+f.id).id;
+  face.answered = false;
   const d = FACE.find(f => f.id === face.target);
-  setFaceFb(`${d.lat} қай жерде? Суретті басып көрсетіңіз. (Дұрыс: ${face.ok} / ${face.total})`);
+  setFaceFb(`${face.scen ? face.scen.text : d.lat + " қай жерде? Суретті басып көрсетіңіз."} (Дұрыс: ${face.ok} / ${face.total})`);
   renderFace(); drawFace();
 }
 $("faceQuiz").onclick = () => {
@@ -459,9 +480,9 @@ function faceClick(e){
     if (!best || dist < best.dist) best = { dist, dn };
   }
   const d = FACE.find(f => f.id === face.target);
-  if (best.dist <= 0.14){ face.answered = true; face.total++; face.ok++; record("face:"+face.target, true); setFaceFb("Дұрыс! " + d.clin, true); drawFace(); }
+  if (best.dist <= 0.14){ face.answered = true; face.total++; face.ok++; record("face:"+face.target, true); setFaceFb("Дұрыс! " + (face.scen ? face.scen.why : d.clin), true); drawFace(); }
   else if (best.dist <= 0.30){ setFaceFb("Жақын. Сәл " + (best.dn > 0 ? "жоғарырақ" : "төменірек") + " басып көріңіз."); }
-  else { face.answered = true; face.total++; record("face:"+face.target, false); setFaceFb(`Қате. Дұрыс орны жасыл белгімен көрсетілді. (Дұрыс: ${face.ok} / ${face.total})`); drawFace(); }
+  else { face.answered = true; face.total++; record("face:"+face.target, false); setFaceFb(`Қате. Дұрыс орны жасыл белгімен көрсетілді. (Дұрыс: ${face.ok} / ${face.total})` + (face.scen ? " " + face.scen.why : "")); drawFace(); }
 }
 $("photoBtn").onclick = () => { photoFor = "face"; $("photoIn").click(); };
 $("photoIn").onchange = async e => {
@@ -509,7 +530,13 @@ const SCEN = [
   { id:"tubscaph", text:"Қарпалды өзектің радиалды шекарасында retinaculum flexorum қай сүйек бұдырына бекиді? Алақан жағынан, бас бармақ негізінен тап.",
     why:"Tuberculum ossis scaphoidei мен tuberculum ossis trapezii радиалды жағынан, os pisiforme мен hamulus ossis hamati ульнарлық жағынан retinaculum flexorum-ды ұстайды." },
   { id:"lister", text:"Кәрі жіліктің дистальды сынығынан бірнеше апта кейін бас бармақты жазатын сіңір (m. extensor pollicis longus) үзілді. Сіңір қай сүйек шығыңқысын айналып өтеді? Қолдың сыртқы жағынан тап.",
-    why:"Tuberculum dorsale (Lister) сіңір үшін «шығыр» қызметін атқарады. Сынықтан кейін сіңірдің үйкеліске ұшырап, ақырындап үзілуі мүмкін." }
+    why:"Tuberculum dorsale (Lister) сіңір үшін «шығыр» қызметін атқарады. Сынықтан кейін сіңірдің үйкеліске ұшырап, ақырындап үзілуі мүмкін." },
+  { id:"az_median", text:"Науқас сұқ саусағының ұшында сезімін жоғалтты. Қай нервтің автономды аймағын осы жерден тексересің?",
+    why:"Сұқ саусақтың ұшы n. medianus-тың автономды аймағы: оның басқа нервпен араласуы ең аз, сондықтан сезім жоғалса, нервтің зақымдалғаны сенімді." },
+  { id:"az_ulnar", text:"Науқас шынашағын жаза алмайды және ұшында сезім жоқ. Қай нервтің автономды аймағын тексересің?",
+    why:"Шынашақтың ұшы n. ulnaris-тің автономды аймағы. Шынтақ деңгейіндегі қысылуда осы аймақтың сезімі жоғалады." },
+  { id:"az_radial", text:"Науқас жарақаттан кейін қолын жаза алмайды (қол салбырап түседі). Қай нервтің сезімін қолдың сыртынан тексересің?",
+    why:"N. radialis зақымданғанда білек жазғыштары істемей, қол салбырайды. Сезімді бас бармақ пен сұқ саусақ арасындағы үшбұрышты аймақтан тексереді." }
 ];
 $("scenBtn").onclick = () => {
   scenMode = !scenMode;
@@ -589,7 +616,7 @@ const POSE = [
     how:"Fossa cubitalis ішінде, biceps brachii сіңірінің медиалды жағында. Екі-үш саусақпен жеңіл басыңыз.",
     clin:"Қан қысымын өлшеу кезінде фонендоскоп қойылатын жер; қолдың қан айналымын бағалау." }
 ];
-const pose = { photo:false, ph:null, img:null, iw:0, ih:0, pts:[], sel:"carotid", quiz:false, target:null, answered:false, ok:0, total:0 };
+const pose = { scenOn:false, scen:null, photo:false, ph:null, img:null, iw:0, ih:0, pts:[], sel:"carotid", quiz:false, target:null, answered:false, ok:0, total:0 };
 
 function updatePose(res){
   const q = res.landmarks && res.landmarks[0];
@@ -619,10 +646,10 @@ function updateNeck(res){
   const A = P(468), B = P(473), men = P(152), mid = { x:(A.x+B.x)/2, y:(A.y+B.y)/2 };
   const D = Math.hypot(A.x-B.x, A.y-B.y) || 1;
   let ux = men.x-mid.x, uy = men.y-mid.y; const ul = Math.hypot(ux,uy) || 1; ux /= ul; uy /= ul;
-  const sx = -uy, sy = ux, at = (k,l) => ({ x:men.x+(ux*k+sx*l)*D, y:men.y+(uy*k+sy*l)*D });
+  const sx = -uy, sy = ux, at = (k,l) => ({ x:men.x+ux*k*ul+sx*l*D, y:men.y+uy*k*ul+sy*l*D });
   const pts = [], add = (id,pos) => pts.push({ id, pos, r:0.3*D });
-  add("thyroid", at(0.9,0)); add("jugular", at(1.45,0));
-  add("carotid", at(0.85,0.38)); add("carotid", at(0.85,-0.38));
+  add("thyroid", at(0.49,0)); add("jugular", at(0.79,0));
+  add("carotid", at(0.46,0.38)); add("carotid", at(0.46,-0.38));
   pose.pts = smoothPts(pose.pts, pts); $("status").textContent = "Мойын белгіленді";
 }
 function drawPose(){
@@ -649,8 +676,11 @@ function renderPose0(){
   $("poseInfo").innerHTML = `<h2>${d.lat}</h2><p class="names">${d.kz} · ${d.ru}</p><dl><dt>Қайдан табылады</dt><dd>${d.how}</dd><dt>Клиникалық мәні</dt><dd>${d.clin}</dd></dl>`;
 }
 function poseQuestion(){
-  pose.target = pickWeighted(POSE.filter(d => d.id !== pose.target && d.reg === curReg()), d => "pose:"+d.id).id; pose.answered = false;
-  setPoseFb(`${POSE.find(d => d.id === pose.target).lat} қай жерде? Экранды басыңыз. (Дұрыс: ${pose.ok} / ${pose.total})`); renderPose();
+  pose.scen = null;
+  if (pose.scenOn){ pose.scen = pickWeighted(SCEN_POSE.filter(x => x.id !== pose.target && POSE.find(d => d.id === x.id).reg === curReg()), x => "pose:"+x.id); pose.target = pose.scen.id; }
+  else pose.target = pickWeighted(POSE.filter(d => d.id !== pose.target && d.reg === curReg()), d => "pose:"+d.id).id;
+  pose.answered = false;
+  setPoseFb(`${pose.scen ? pose.scen.text : POSE.find(d => d.id === pose.target).lat + " қай жерде? Экранды басыңыз."} (Дұрыс: ${pose.ok} / ${pose.total})`); renderPose();
 }
 $("poseQuiz").onclick = () => {
   if (!pose.pts.length){ $("status").textContent = "Алдымен камераға денеңізді көрсетіңіз."; return; }
@@ -664,9 +694,9 @@ function poseClick0(e){
     const d = Math.hypot(x-p.pos.x, y-p.pos.y)/p.r; if (best === null || d < best) best = d;
   }
   const d = POSE.find(q => q.id === pose.target);
-  if (best <= 1.2){ pose.answered = true; pose.total++; pose.ok++; record("pose:"+pose.target, true); setPoseFb("Дұрыс! " + d.clin, true); }
+  if (best <= 1.2){ pose.answered = true; pose.total++; pose.ok++; record("pose:"+pose.target, true); setPoseFb("Дұрыс! " + (pose.scen ? pose.scen.why : d.clin), true); }
   else if (best <= 2.5){ setPoseFb("Жақын. Басқа жерден қайта басып көріңіз."); }
-  else { pose.answered = true; pose.total++; record("pose:"+pose.target, false); setPoseFb(`Қате. Дұрыс орны жасыл белгімен көрсетілді. (Дұрыс: ${pose.ok} / ${pose.total})`); }
+  else { pose.answered = true; pose.total++; record("pose:"+pose.target, false); setPoseFb(`Қате. Дұрыс орны жасыл белгімен көрсетілді. (Дұрыс: ${pose.ok} / ${pose.total})` + (pose.scen ? " " + pose.scen.why : "")); }
 }
 $("tabPose").onclick = () => setMode("pose");
 
@@ -679,8 +709,8 @@ function neckFromLm(lm, iw, ih){
   const D = Math.hypot(A.x-B.x, A.y-B.y) || 1;
   let ux = men.x-mid.x, uy = men.y-mid.y; const ul = Math.hypot(ux,uy) || 1; ux /= ul; uy /= ul;
   const sx = -uy, sy = ux, pts = [];
-  const at = (k,l) => ({ x:men.x+(ux*k+sx*l)*D, y:men.y+(uy*k+sy*l)*D }), add = (id,pos) => pts.push({ id, pos, r:0.3*D });
-  add("thyroid", at(0.9,0)); add("jugular", at(1.45,0)); add("carotid", at(0.85,0.38)); add("carotid", at(0.85,-0.38));
+  const at = (k,l) => ({ x:men.x+ux*k*ul+sx*l*D, y:men.y+uy*k*ul+sy*l*D }), add = (id,pos) => pts.push({ id, pos, r:0.3*D });
+  add("thyroid", at(0.49,0)); add("jugular", at(0.79,0)); add("carotid", at(0.46,0.38)); add("carotid", at(0.46,-0.38));
   return { pts };
 }
 function renderPose(){
@@ -692,6 +722,50 @@ function renderPose(){
 function poseClick(e){ poseClick0(e); if (pose.photo && curReg() === "neck") drawPose(); }
 $("neckPhotoBtn").onclick = () => { photoFor = "neck"; $("photoIn").click(); };
 $("neckCamBtn").onclick = () => { pose.photo = false; pose.pts = []; pose.quiz = false; $("poseFb").classList.add("hidden"); $("poseQuiz").textContent = "Өзімді тексеру"; renderPose(); };
+
+
+/* ---------- Нервтердің сезімталдық аймақтары ---------- */
+function ptPos(pt, h){
+  const l = pt.lm; if (l == null) return h.at(pt.du, pt.dv);
+  if (Array.isArray(l)) return { x:(h.P[l[0]].x+h.P[l[1]].x)/2, y:(h.P[l[0]].y+h.P[l[1]].y)/2 };
+  return h.P[l];
+}
+function drawZone(h, z){
+  ctx.save();
+  const c = COLORS["z"+z]+"44", P = h.P, w = 0.17*h.L;
+  const band = (a,b,k) => { ctx.lineCap = "round"; ctx.lineWidth = w*(k||1); ctx.strokeStyle = c; ctx.beginPath(); ctx.moveTo(P[a].x,P[a].y); ctx.lineTo(P[b].x,P[b].y); ctx.stroke(); };
+  const poly = ids => { ctx.beginPath(); ids.forEach((i,k) => k ? ctx.lineTo(P[i].x,P[i].y) : ctx.moveTo(P[i].x,P[i].y)); ctx.closePath(); ctx.fillStyle = c; ctx.fill(); };
+  if (z === "median"){ band(2,4); band(5,8); band(9,12); band(13,16,0.5); poly([0,1,5,9]); }
+  else if (z === "ulnar"){ band(17,20); band(13,16,0.5); poly([0,17,13]); }
+  else { band(1,4); band(5,6); band(9,10); poly([0,1,5,9]); }
+  ctx.restore();
+}
+
+/* ---------- Бет, мойын, шынтақ: клиникалық жағдайлар ---------- */
+const SCEN_FACE = [
+  { id:"supra", text:"Науқастың қасының үстін басқанда өткір ауырады, V нервінің бірінші тармағы тексеріледі. Нерв қай жерден шығады?",
+    why:"N. supraorbitalis (V1) incisura/foramen supraorbitalis арқылы шығады. Осы нүктені басу V1 тармағының ауырсынуын тексеру тәсілі." },
+  { id:"infra", text:"Науқас жоғарғы ерні мен бетінің ортаңғы бөлігінің ұйып қалғанын айтады, жоғарғы жақ сүйегінің сынығына күдік бар. Қай нервтің шығу жерін тексересің?",
+    why:"N. infraorbitalis (V2) foramen infraorbitale арқылы шығады. Көз ұясының төменгі жиегі мен жоғарғы жақ сынықтарында осы аймақтың сезімі бұзылады." },
+  { id:"mental", text:"Төменгі жақ сынығынан кейін науқас иегі мен төменгі ерінінің сезімін жоғалтты. Қай нервтің шығу нүктесін көрсет.",
+    why:"N. mentalis (V3, n. alveolaris inferior тармағы) foramen mentale арқылы шығады. Төменгі жақ сынығында осы аймақтың сезімі жоғалуы мүмкін." }
+];
+const SCEN_POSE = [
+  { id:"carotid", text:"Науқас талып қалды, қан айналымын тез бағалау керек. Жалпы ұйқы артериясының пульсін қайдан басасың?",
+    why:"A. carotis communis пульсі қалқанша шеміршек деңгейінде, m. sternocleidomastoideus-тың алдыңғы жиегінде басылады. Бір жақтан ғана, жеңіл басыңыз." },
+  { id:"thyroid", text:"Мойынның ортаңғы сызығында жұту кезінде жоғары қозғалатын шығыңқы шеміршекті тап. Каротид пульсін іздеудің бағдары осы.",
+    why:"Cartilago thyroidea C4–C5 деңгейіне сәйкес келеді. Осы деңгейде жалпы ұйқы артериясы бөлінеді." },
+  { id:"jugular", text:"Трахеяның ортаңғы сызықта орналасқанын тексеру үшін төс сүйегінің жоғарғы жиегіндегі ойықты тап.",
+    why:"Incisura jugularis екі бұғананың ішкі ұштарының арасында, төстің жоғарғы жиегінде орналасады. Осы ойық арқылы трахеяның ауытқуын бағалайды." },
+  { id:"epimed", text:"Науқас шынтағын соққанда шынашағына тоқ жүргендей сезінеді және шынашағы ұйиды. Қай нервті қай жерде тексересің?",
+    why:"N. ulnaris epicondylus medialis артындағы ойықта беткей өтеді, сондықтан соққыға және қысылуға бейім." },
+  { id:"epilat", text:"Науқас теннис ойнағаннан кейін шынтағының сыртқы жағы ауырады. Қай шығыңқыны басып тексересің?",
+    why:"Epicondylus lateralis-қа білек жазғыш бұлшықеттердің ортақ сіңірі бекиді. Осы жердің қабынуы «теннис шынтағы» деп аталады." },
+  { id:"brachial", text:"Қан қысымын өлшеу үшін фонендоскопты қайда қоясың?",
+    why:"A. brachialis fossa cubitalis ішінде, biceps brachii сіңірінің медиалды жағында тыңдалады." }
+];
+$("faceScenBtn").onclick = () => { face.scenOn = !face.scenOn; $("faceScenBtn").textContent = "Клиникалық жағдай режимі: " + (face.scenOn ? "қосулы" : "өшірулі"); if (face.quiz) faceQuestion(); };
+$("poseScenBtn").onclick = () => { pose.scenOn = !pose.scenOn; $("poseScenBtn").textContent = "Клиникалық жағдай режимі: " + (pose.scenOn ? "қосулы" : "өшірулі"); if (pose.quiz) poseQuestion(); };
 
 $("startBtn").onclick = start;
 $("tabLearn").onclick = () => setMode("learn");
